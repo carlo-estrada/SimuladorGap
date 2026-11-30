@@ -1,0 +1,151 @@
+REGLAS DE POSTULACION Y FORMULAS DE CALCULO
+Simulador de Grupos de Atencion Prioritaria de Hidalgo
+
+1. COMO SE OBTIENEN LOS DATOS
+
+- El selector municipal del simulador se alimenta con el catalogo oficial de
+  INEGI para Hidalgo. El valor enviado al servidor es la clave geoestadistica
+  (CVEGEO), por ejemplo 13048 para Pachuca de Soto.
+- El catalogo de INEGI se guarda en cache local por 24 horas y se usa como
+  respaldo si la API no responde temporalmente.
+- Al abrir el simulador se precargan en segundo plano los datos de poblacion
+  municipal de los 84 municipios, por lotes, sin seleccionarlos individualmente.
+- La poblacion total y el indicador de poblacion indigena se consultan en la
+  API de Indicadores de INEGI, usando los indicadores configurados
+  1002000001 y 6207019014, respectivamente.
+- Las consultas de indicadores y los catalogos municipales se guardan en
+  cache por 24 horas. Si INEGI no responde, se conserva y utiliza el ultimo
+  valor cacheado aunque ya haya vencido.
+- Las categorias "Municipio indigena" y "Con representacion indigena" se
+  asignan a los nombres normalizados del catalogo municipal de INEGI, usando
+  la lista proporcionada para el simulador: 27 municipios indigenas y 23 con
+  representacion. Los otros 34 se clasifican como "Sin representacion indigena".
+
+Fuentes:
+- Catalogo de claves municipales: https://gaia.inegi.org.mx/wscatgeo/v2/mgem/13
+- Indicadores de INEGI: https://www.inegi.org.mx/app/api/indicadores/desarrolladores/
+
+2. COMO SE CALCULA EL PORCENTAJE INDIGENA
+
+Para municipios con clasificacion indigena o con representacion, el indicador
+6207019014 devuelve un porcentaje. El sistema valida que la
+poblacion total sea positiva y que el valor del indicador este entre 0 y 100,
+y redondea el porcentaje a dos decimales antes de aplicar las reglas. Si falta
+algun dato o el indicador esta fuera de rango, el resultado queda pendiente.
+Para municipios clasificados "Sin representacion indigena" se muestra N/A y
+se omite el porcentaje en los resultados, aunque INEGI pueda tener un dato.
+
+3. ESTRUCTURA DE LA PLANILLA MUNICIPAL
+
+La cantidad de cargos se determina usando la poblacion total:
+
+- Menos de 20,000 habitantes:
+    1 presidencia + 1 sindicatura + 4 regidurias MR + 3 regidurias RP
+    = 9 cargos.
+- De 20,000 a 50,000 habitantes, inclusive:
+    1 presidencia + 1 sindicatura + 5 regidurias MR + 4 regidurias RP
+    = 11 cargos.
+- Mas de 50,000 habitantes:
+    1 presidencia + 1 sindicatura + 8 regidurias MR + 7 regidurias RP
+    = 17 cargos.
+
+Formula general:
+    total de cargos = presidencia + sindicaturas + regidurias MR + regidurias RP
+
+MR significa mayoria relativa y RP representacion proporcional.
+
+4. REGLAS PARA AYUNTAMIENTOS
+
+4.1 Personas indigenas
+
+El requisito indigena municipal usa unicamente las cuotas registradas en
+db/cuotas_indigenas_municipales.php. El valor asociado al nombre normalizado
+del municipio indica el numero minimo de formulas completas; un valor de cero
+se presenta como N/A. No se calcula la cuota con el porcentaje de poblacion
+indigena de INEGI, la clasificacion municipal ni el tamano de la planilla.
+Cuando un municipio no tiene una cuota registrada, el requisito queda pendiente.
+
+Esta es una regla configurada para el simulador, no una verificacion de la
+normativa electoral vigente. Los indicadores de INEGI y la clasificacion
+municipal siguen disponibles para sus otros usos, pero no determinan esta cuota.
+
+
+
+4.2 Personas con discapacidad
+
+- Hasta 50,000 habitantes, inclusive: 1 formula completa (2 candidaturas,
+  propietaria y suplente).
+- Mas de 50,000 habitantes: 2 formulas completas (4 candidaturas).
+- Documentos aceptados en la configuracion: certificado medico, constancia
+  medica, Certificado Digital de Discapacidad y Credencial Nacional de
+  Personas con Discapacidad Permanente.
+
+Formula:
+    formulas = 1, si poblacion <= 50,000
+    formulas = 2, si poblacion > 50,000
+    candidaturas = formulas * 2
+
+No se calcula un porcentaje de personas con discapacidad; el numero de
+formulas depende unicamente poblacion configurado.
+
+4.3 Personas jovenes
+
+- 1 formula completa municipal.
+- La persona propietaria y la suplente deben ser menores de 30 anos.
+- La formula debe ubicarse dentro de los primeros cuatro cargos permitidos:
+  Presidencia Municipal, Sindicatura, Primera Regiduria o Segunda Regiduria.
+
+Formula:
+    formulas = 1
+    candidaturas = 1 propietaria + 1 suplente = 2
+
+La edad y la posicion son requisitos a comprobar en las candidaturas; el
+simulador no calcula ni valida esos datos.
+
+4.4 Diversidad sexual y de genero
+
+- Si la poblacion municipal es mayor de 50,000: 1 formula completa
+  (2 candidaturas).
+- Si la poblacion es de 50,000 o menos: el codigo indica que no hay obligacion
+  municipal.
+- Si falta la poblacion o no es positiva, el requisito queda pendiente.
+- Acreditacion configurada: manifestacion bajo protesta y declaracion de
+  identificacion por si misma.
+
+Formula:
+    formulas = 1, si poblacion > 50,000
+    formulas = 0, si poblacion <= 50,000
+    candidaturas = formulas * 2
+
+5. ALCANCE: SOLO AYUNTAMIENTOS
+
+Este documento describe las reglas municipales del simulador. La pantalla
+principal consulta y presenta las reglas dentro de
+info.reglas_postulacion.ayuntamientos.
+
+El backend tambien conserva un catalogo de reglas para diputaciones en
+comprobar.php, pero la pantalla del simulador no lo consulta ni lo presenta.
+Por eso, las reglas de diputaciones no forman parte de las reglas municipales
+descritas aqui. Su presencia en el catalogo del codigo no significa que se
+esten aplicando a la postulacion de ayuntamientos.
+
+La aplicacion tampoco valida expedientes: las edades, acreditaciones,
+documentos y demas condiciones deben revisarse fuera del simulador.
+
+6. API DE MUNICIPIOS
+
+Endpoint: api/municipios.php (solo GET).
+Autenticacion: encabezado X-API-Key con la clave definida en db/api_config.php.
+La clave se genera desde el engranaje (Configuracion): tras verificar al
+administrador, pulsa "Generar clave de API" y copia la clave mostrada; no se
+vuelve a mostrar. Generar una clave nueva invalida la anterior. Mientras no
+exista una clave (CAMBIAR_ESTA_CLAVE) la API responde 503.
+
+  - Sin parametros: lista de los 84 municipios {clave, nombre}.
+  - ?municipio=13048: planilla y acciones afirmativas del municipio.
+    Usa la misma ficha que el simulador (construirFichaMunicipal).
+    Si INEGI no responde, la poblacion puede venir del caché vencido o quedar
+    vacia, y los valores que dependen de ella quedan en null.
+
+Codigos: 200 correcto, 401 clave no valida, 404 municipio inexistente,
+405 metodo no permitido, 502 catalogo de INEGI no disponible.
